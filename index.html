@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Coulomb Scattering Simulator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: clinical, precise lab instrument. IDEA: a scattering chamber photograph — tracks glowing on a dark plate.
+   PICTURE: the live chamber, large, with the shot's result in big figures on it.
+   COLOUR/TYPE: chamber ink-blue in both themes, cyan track, red nucleus, violet beam; IBM Plex Sans + Condensed figures.
+   LAYOUT: chamber left with readouts under it, controls right; stacks below 900px; potential plot and notes below. */
+:root{color-scheme:light dark;--bg:light-dark(#eef0f5,#090b12);--ink:light-dark(#121521,#e6e9f2);--mut:light-dark(#596075,#9aa2b8);--pan:light-dark(#ffffff,#121624);--line:light-dark(#d9dde8,#252b3d);--acc:light-dark(#3346e0,#8c9cff);--red:#ff5a4e;--cy:#5fe3ff;--vi:#b69cff}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(22px,3.5vw,48px) max(4vw,16px);max-width:1320px;margin:0 auto}
+h1{font-size:clamp(28px,4vw,44px);line-height:1.05;margin:0 0 8px;text-wrap:balance;font-weight:600;letter-spacing:-.01em}
+h2{font-size:22px;margin:0 0 10px;font-weight:600}
+p{margin:0 0 10px;max-width:68ch}.mut{color:var(--mut)}
+.num-f,.fig .big b{font-family:"IBM Plex Sans Condensed","IBM Plex Sans",sans-serif;font-variant-numeric:tabular-nums}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{padding-bottom:6px}
+.grid{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:20px;padding-top:12px}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
+.fig{position:relative;height:clamp(340px,56vh,560px);border-radius:14px;overflow:hidden;background:#0a0f1f;box-shadow:0 1px 0 rgba(255,255,255,.06) inset,0 10px 30px -12px rgba(5,10,30,.5)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%}
+.big{position:absolute;left:14px;top:12px;display:flex;gap:18px;pointer-events:none;color:#e9edff;text-shadow:0 1px 6px #000}
+.big div{display:flex;flex-direction:column;line-height:1.05}
+.big span{font-size:13px;color:#a8b2d6}
+.big b{font-size:clamp(26px,4vw,40px);font-weight:600}
+.big b small{font-size:15px;color:#a8b2d6;font-weight:500;margin-left:3px}
+.warn{position:absolute;left:14px;right:14px;bottom:12px;font-size:13px;color:#ffd4cf;text-shadow:0 1px 4px #000;pointer-events:none}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
+.btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--pan);cursor:pointer;font-weight:500}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:light-dark(#fff,#0b0d18)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{min-height:44px;padding:0 14px;border:0;background:var(--pan);cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.chk{display:inline-flex;gap:8px;align-items:center;min-height:44px;padding:0 6px;cursor:pointer}
+.chk input{width:20px;height:20px;accent-color:var(--acc)}
+select{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--pan);padding:0 10px;font-size:16px}
+dl.ro{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:0}
+dl.ro div{background:var(--pan);padding:10px 12px}
+dl.ro dt{font-size:13px;color:var(--mut)}
+dl.ro dd{margin:0;font-size:19px;font-weight:600;font-family:"IBM Plex Sans Condensed",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+dl.ro dd small{font-size:13px;color:var(--mut);font-weight:500}
+</style>
+<header class="band top">
+  <h1>Coulomb repulsion simulator</h1>
+  <p class="mut">Fire a charged particle at a nucleus and watch the electrostatic force bend its path. Two-body motion, integrated numerically in femtometres and MeV, with the target free to recoil.</p>
+</header>
+<main class="band grid" style="padding-top:0">
+  <section aria-label="Scattering chamber">
+    <div class="fig" id="fig">
+      <canvas id="cv" aria-label="Animated particle trajectory around the target nucleus"></canvas>
+      <div class="big"><div><span>Lab deflection</span><b id="bigT">—</b></div><div><span>Closest approach</span><b id="bigR">—</b></div></div>
+      <div class="warn" id="warn"></div>
+    </div>
+    <div class="bar">
+      <button class="btn pri" id="fire">Fire again</button>
+      <button class="btn" id="pause">Pause</button>
+      <div class="seg" role="group" aria-label="Reference frame"><button id="fLab" aria-pressed="true">Lab frame</button><button id="fCm" aria-pressed="false">CM frame</button></div>
+      <label class="chk"><input type="checkbox" id="beam"> Beam of 25 shots</label>
+      <select id="spd" aria-label="Playback speed"><option value="0.25">¼× speed</option><option value="0.5">½× speed</option><option value="1" selected>1× speed</option><option value="2">2× speed</option></select>
+    </div>
+    <dl class="ro" id="ro"></dl>
+  </section>
+
+  <style>
+  .side{display:flex;flex-direction:column;gap:14px}
+  .pre{display:flex;flex-wrap:wrap;gap:6px}
+  .pre button{min-height:40px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--pan);cursor:pointer;font-size:14px}
+  .pre button:hover{border-color:var(--acc)}
+  .ctl{background:var(--pan);border:1px solid var(--line);border-radius:12px;padding:10px 14px 8px}
+  .ctop{display:flex;justify-content:space-between;align-items:center;gap:10px}
+  .ctop label{font-weight:500;font-size:15px}
+  .num{display:inline-flex;align-items:center;gap:6px}
+  .num input{width:7.5em;min-height:40px;font-size:16px;text-align:right;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 8px;font-variant-numeric:tabular-nums}
+  .num i{font-style:normal;color:var(--mut);font-size:14px;width:1.6em}
+  .ctl input[type=range]{width:100%;height:32px;accent-color:var(--acc);margin:4px 0 0}
+  .ctl small{display:block;color:var(--mut);font-size:13px;min-height:1.3em}
+  </style>
+  <aside class="side" aria-label="Parameters">
+    <div>
+      <h2>Presets</h2>
+      <div class="pre" id="pre"></div>
+    </div>
+    <div class="ctl"><div class="ctop"><label for="n-A">Target atomic mass</label><span class="num"><input type="number" id="n-A" step="any" inputmode="decimal"><i>u</i></span></div><input type="range" id="r-A" min="0" max="1000" step="1" aria-label="Target atomic mass slider"><small id="h-A"></small></div>
+    <div class="ctl"><div class="ctop"><label for="n-Z">Target charge</label><span class="num"><input type="number" id="n-Z" step="1" inputmode="numeric"><i>e</i></span></div><input type="range" id="r-Z" min="0" max="1000" step="1" aria-label="Target charge slider"><small id="h-Z"></small></div>
+    <div class="ctl"><div class="ctop"><label for="n-q">Projectile charge</label><span class="num"><input type="number" id="n-q" step="1" inputmode="numeric"><i>e</i></span></div><input type="range" id="r-q" min="0" max="1000" step="1" aria-label="Projectile charge slider"><small id="h-q"></small></div>
+    <div class="ctl"><div class="ctop"><label for="n-m">Projectile mass</label><span class="num"><input type="number" id="n-m" step="any" inputmode="decimal"><i>u</i></span></div><input type="range" id="r-m" min="0" max="1000" step="1" aria-label="Projectile mass slider"><small id="h-m"></small></div>
+    <div class="ctl"><div class="ctop"><label for="n-v">Projectile velocity</label><span class="num"><input type="number" id="n-v" step="any" inputmode="decimal"><i>c</i></span></div><input type="range" id="r-v" min="0" max="1000" step="1" aria-label="Projectile velocity slider"><small id="h-v"></small></div>
+    <div class="ctl"><div class="ctop"><label for="n-b">Impact parameter</label><span class="num"><input type="number" id="n-b" step="any" inputmode="decimal"><i>fm</i></span></div><input type="range" id="r-b" min="0" max="1000" step="1" aria-label="Impact parameter slider"><small id="h-b"></small></div>
+  </aside>
+</main>
+
+<style>
+.low{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:28px;padding-top:0}
+@media(max-width:900px){.low{grid-template-columns:minmax(0,1fr)}}
+.pfig{position:relative;height:300px;background:var(--pan);border:1px solid var(--line);border-radius:12px}
+.pfig svg{position:absolute;inset:0;width:100%;height:100%}
+.leg{display:flex;flex-wrap:wrap;gap:16px;font-size:14px;color:var(--mut);margin-top:8px}
+.leg i{display:inline-block;width:18px;height:0;border-top:2px solid;vertical-align:middle;margin-right:6px}
+.notes li{margin-bottom:8px}.notes{padding-left:18px;margin:0}
+</style>
+<section class="band low">
+  <div>
+    <h2>Why it turns around where it does</h2>
+    <p class="mut">The particle stops approaching where the effective potential (Coulomb plus the centrifugal term from its angular momentum) climbs to meet its centre-of-mass energy.</p>
+    <div class="pfig" id="pfig"><svg id="pv" role="img" aria-label="Potential energy versus distance"></svg></div>
+    <div class="leg"><span><i style="border-color:var(--acc)"></i>Coulomb potential V(r)</span><span><i style="border-color:var(--vi);border-top-style:dashed"></i>Effective potential V + Eb²/r²</span><span><i style="border-color:var(--red)"></i>Centre-of-mass energy</span></div>
+  </div>
+  <div>
+    <h2>What the model assumes</h2>
+    <ul class="notes">
+      <li>Force F = k·qQ/r², with k·e² = 1.440 MeV·fm. Inside the target radius R = 1.2·A<sup>1/3</sup> fm the nucleus is treated as a uniformly charged sphere, so attraction stays finite.</li>
+      <li>Target charge is filled in from the valley of stability for the mass you choose; override it freely.</li>
+      <li>Classical and non-relativistic. Above about 0.1 c the error grows like (v/c)²; for electrons quantum effects dominate.</li>
+      <li>No atomic electron screening and no strong force. When the closest approach falls inside the contact distance, real nuclei would also feel the nuclear force.</li>
+      <li>The Rutherford angle tan(θ/2) = d / 2b is shown beside the simulated one as a check.</li>
+    </ul>
+  </div>
+</section>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const SYM="H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm".split(' ');
+const K=1.439964,U=931.494,C=299792.458;
+const zFromA=A=>Math.max(1,Math.min(100,Math.round(A/(1.98+0.0155*Math.pow(A,2/3)))));
+const rad=A=>A>=0.9?1.2*Math.cbrt(A):0;
+const DEFS=[
+ {k:'A',min:1,max:260,int:true},
+ {k:'Z',min:1,max:100,int:true},
+ {k:'q',min:-10,max:20,int:true},
+ {k:'m',min:0.000549,max:250,log:true,p:4},
+ {k:'v',min:0.001,max:0.3,log:true,p:3},
+ {k:'b',min:0,max:1000,sq:true,p:3}];
+const PRESETS=[
+ ['Geiger–Marsden: α on gold',{A:197,q:2,m:4.0026,v:0.0518,b:20}],
+ ['Proton on carbon',{A:12,q:1,m:1.00728,v:0.08,b:4}],
+ ['Oxygen ion on lead',{A:208,q:8,m:15.995,v:0.08,b:18}],
+ ['α on lithium (big recoil)',{A:7,q:2,m:4.0026,v:0.05,b:3}],
+ ['Electron on gold (attracts)',{A:197,q:-1,m:0.000549,v:0.2,b:150}]];
+const S={A:197,Z:79,q:2,m:4.0026,v:0.0518,b:20};
+function fmt(x,s=3){if(!isFinite(x))return'—';if(x===0)return'0';const a=Math.abs(x);if(a>=1e5||a<1e-3){const e=Math.floor(Math.log10(a));return(x/10**e).toFixed(s-1)+'×10<sup>'+e+'</sup>'}return String(+x.toPrecision(s))}
+const toS=(d,x)=>d.log?1000*Math.log(x/d.min)/Math.log(d.max/d.min):d.sq?1000*Math.sqrt(x/d.max):1000*(x-d.min)/(d.max-d.min);
+function fromS(d,s){let x=d.log?d.min*Math.pow(d.max/d.min,s/1000):d.sq?d.max*(s/1000)**2:d.min+(d.max-d.min)*s/1000;return d.int?Math.round(x):+x.toPrecision(d.p||3)}
+
+function setVal(k,x,src){const d=DEFS.find(e=>e.k===k);if(!isFinite(x))return;x=Math.min(d.max,Math.max(d.min,d.int?Math.round(x):x));S[k]=x;if(k==='A')S.Z=zFromA(S.A);sync(src);schedule()}
+function sync(src){for(const d of DEFS){$('r-'+d.k).value=toS(d,S[d.k]);const n=$('n-'+d.k);if(n!==src)n.value=S[d.k]}}
+for(const d of DEFS){
+  $('r-'+d.k).addEventListener('input',e=>setVal(d.k,fromS(d,+e.target.value)));
+  $('n-'+d.k).addEventListener('input',e=>{const v=parseFloat(e.target.value);if(isFinite(v))setVal(d.k,v,e.target)});
+  $('n-'+d.k).addEventListener('change',()=>sync());
+}
+$('pre').innerHTML=PRESETS.map((p,i)=>`<button data-i="${i}">${p[0]}</button>`).join('');
+$('pre').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;Object.assign(S,PRESETS[+b.dataset.i][1]);S.Z=zFromA(S.A);sync();schedule()});
+
+/* ---- physics: relative coordinate, RK4 with adaptive step ---- */
+function sim(b,P){
+  const L=Math.max(Math.abs(P.d),Math.abs(b),P.Rs,1),D0=60*L,R3=P.Rs**3;
+  const ac=(x,y)=>{const r=Math.hypot(x,y);const c=r>P.Rs?P.kq/(P.mu*r*r*r):P.kq/(P.mu*R3);return[c*x,c*y]};
+  const u0=Math.sqrt(P.v*P.v*(1-P.d/D0));let x=-D0,y=b*P.v/u0,ux=u0,uy=0,t=0,rmin=Infinity,imin=0;const T=[],X=[],Y=[];
+  for(let n=0;n<90000;n++){
+    T.push(t);X.push(x);Y.push(y);const r=Math.hypot(x,y);if(r<rmin){rmin=r;imin=n}
+    if(n>10&&r>D0*1.02&&x*ux+y*uy>0)break;
+    const rr=Math.max(r,P.Rs),sp=Math.hypot(ux,uy),a=Math.abs(P.kq)/(P.mu*rr*rr);
+    let dt=0.004*rr/sp;if(a>0)dt=Math.min(dt,0.02*Math.sqrt(rr/a));
+    const a1=ac(x,y),x2=x+dt/2*ux,y2=y+dt/2*uy,u2x=ux+dt/2*a1[0],u2y=uy+dt/2*a1[1];
+    const a2=ac(x2,y2),x3=x+dt/2*u2x,y3=y+dt/2*u2y,u3x=ux+dt/2*a2[0],u3y=uy+dt/2*a2[1];
+    const a3=ac(x3,y3),x4=x+dt*u3x,y4=y+dt*u3y,u4x=ux+dt*a3[0],u4y=uy+dt*a3[1];
+    const a4=ac(x4,y4);
+    x+=dt/6*(ux+2*u2x+2*u3x+u4x);y+=dt/6*(uy+2*u2y+2*u3y+u4y);
+    ux+=dt/6*(a1[0]+2*a2[0]+2*a3[0]+a4[0]);uy+=dt/6*(a1[1]+2*a2[1]+2*a3[1]+a4[1]);t+=dt;
+  }
+  const sf=P.v/Math.hypot(ux,uy);ux*=sf;uy*=sf;return{T,X,Y,rmin,imin,ux,uy,x0:-D0,y0:b*P.v/u0,u0};
+}
+let P,M0,beam=[],frame='lab',view={};
+const play={t:0,run:false,i0:0,i1:0,rate:1};
+function pos(R,i,f){const t=R.T[i],cx=P.fp*(R.x0+R.u0*t),cy=P.fp*R.y0,x=R.X[i],y=R.Y[i];
+  let px=cx+P.ft*x,py=cy+P.ft*y,tx=cx-P.fp*x,ty=cy-P.fp*y;if(f==='cm'){px-=cx;py-=cy;tx-=cx;ty-=cy}return[px,py,tx,ty]}
+
+let pend=false;function schedule(){if(!pend){pend=true;requestAnimationFrame(()=>{pend=false;compute()})}}
+function compute(){
+  const mp=S.m*U,mt=S.A*U,Mt=mp+mt,mu=mp*mt/Mt,kq=K*S.q*S.Z,Ecm=0.5*mu*S.v**2,KE=0.5*mp*S.v**2;
+  const Rt=rad(S.A),Rp=rad(S.m);
+  P={mu,kq,Rs:Rt,v:S.v,d:kq/Ecm,fp:mp/Mt,ft:mt/Mt,Ecm,KE,Rt,Rp,mp,mt};
+  M0=sim(S.b,P);
+  const vR=2.6*Math.max(M0.rmin,S.b,Rt+Rp,1);view.R=vR;
+  // final state
+  const Vc=P.fp*M0.u0,ux=M0.ux,uy=M0.uy,vpx=Vc+P.ft*ux,vpy=P.ft*uy,vtx=Vc-P.fp*ux,vty=-P.fp*uy;
+  const thC=Math.abs(Math.atan2(uy,ux))*180/Math.PI,thL=Math.abs(Math.atan2(vpy,vpx))*180/Math.PI;
+  const ruth=kq===0?0:(S.b===0?180:2*Math.atan(Math.abs(P.d)/(2*S.b))*180/Math.PI);
+  const Trec=0.5*mt*(vtx*vtx+vty*vty),vout=Math.hypot(vpx,vpy),contact=M0.rmin<Rt+Rp;
+  $('bigT').innerHTML=fmt(thL,3)+'<small>°</small>';$('bigR').innerHTML=fmt(M0.rmin,3)+'<small>fm</small>';
+  const w=[];if(contact&&kq!==0)w.push('Closest approach is inside the nuclear contact distance: the strong force would also act here.');
+  if(S.v>0.1)w.push(`At ${fmt(S.v,2)} c relativistic corrections are about ${fmt(100*S.v*S.v,2)}%; this model is classical.`);
+  $('warn').textContent=w.join(' ');
+  const el=SYM[S.Z-1]||'?';
+  const rows=[
+   ['Target',`${el}-${S.A} <small>Z = ${S.Z}</small>`],
+   ['Projectile kinetic energy',`${fmt(KE)} <small>MeV</small>`],
+   ['Centre-of-mass energy',`${fmt(Ecm)} <small>MeV</small>`],
+   ['Head-on closest approach',kq>0?`${fmt(P.d)} <small>fm</small>`:'<small>none: no repulsion</small>'],
+   ['Contact distance R<sub>t</sub> + R<sub>p</sub>',`${fmt(Rt+Rp)} <small>fm</small>`],
+   ['CM angle, simulated',`${fmt(thC)}° <small>Rutherford ${fmt(ruth)}°</small>`],
+   ['Lab angle',`${fmt(thL)}°`],
+   ['Target recoil energy',`${fmt(Trec)} <small>MeV</small>`],
+   ['Projectile exit speed',`${fmt(vout)} <small>c</small>`]];
+  $('ro').innerHTML=rows.map(r=>`<div><dt>${r[0]}</dt><dd>${r[1]}</dd></div>`).join('');
+  // hints
+  $('h-A').textContent=`${el}-${S.A} · nuclear radius ${(+Rt.toPrecision(3))} fm · ${(+(S.A*U).toPrecision(4))} MeV/c²`;
+  $('h-Z').textContent=S.Z===zFromA(S.A)?`${el} · set from the valley of stability for A = ${S.A}`:`${el} · stable value for A = ${S.A} would be ${zFromA(S.A)}`;
+  $('h-q').textContent=S.q>0?'Same sign as nucleus: repelled':S.q<0?'Opposite sign: attracted inward':'Neutral: no Coulomb force, flies straight';
+  const nm=Math.abs(S.m-0.000549)<2e-5?'electron':Math.abs(S.m-1.00728)<0.01?'proton':Math.abs(S.m-4.0026)<0.01?'α particle':Math.abs(S.m-2.0141)<0.01?'deuteron':'';
+  $('h-m').textContent=(nm?nm+' · ':'')+`${+(S.m*U).toPrecision(4)} MeV/c²`;
+  $('h-v').textContent=`${+(S.v*C).toPrecision(3)} km/s · kinetic energy ${+KE.toPrecision(3)} MeV`;
+  $('h-b').textContent=kq?`Rutherford distance d = ${+Math.abs(P.d).toPrecision(3)} fm, so b/d = ${+(S.b/Math.abs(P.d)).toPrecision(3)}`:'Miss distance of the undeflected line';
+  beam=[];if($('beam').checked)buildBeam();
+  setWindow();drawPot();
+  const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  play.t=reduce?M0.T[play.i1]:M0.T[play.i0];play.run=!reduce;$('pause').textContent='Pause';
+}
+function buildBeam(){const n=25,B=view.R*1.15;for(let k=0;k<n;k++){const b=-B+2*B*k/(n-1);const R=sim(b,P);beam.push(R)}}
+function setWindow(){
+  const hx=view.hx||view.R,hy=view.hy||view.R;let i0=-1,i1=-1;
+  for(let i=0;i<M0.T.length;i++){const p=pos(M0,i,frame);if(Math.abs(p[0])<hx*1.08&&Math.abs(p[1])<hy*1.08){if(i0<0)i0=i;i1=i}}
+  if(i0<0){i0=0;i1=M0.T.length-1}
+  i0=Math.max(0,i0-1);i1=Math.min(M0.T.length-1,i1+1);play.i0=i0;play.i1=i1;
+  play.rate=(2*hx*1.1/S.v)/2.6;
+}
+/* ---- canvas ---- */
+const cv=$('cv'),cx=cv.getContext('2d');let W=0,H=0,dpr=1;
+function resize(){dpr=window.devicePixelRatio||1;W=cv.clientWidth;H=cv.clientHeight;cv.width=W*dpr;cv.height=H*dpr;
+  if(view.R){view.sc=Math.min(W,H)/2/view.R;view.hx=W/2/view.sc;view.hy=H/2/view.sc;const keep=play.t;setWindow();play.t=keep}}
+const ro=new ResizeObserver(()=>{resize();draw()});ro.observe(cv);
+function idxAt(t){let lo=0,hi=M0.T.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(M0.T[m]<=t)lo=m;else hi=m}return lo}
+function nice(x){const e=10**Math.floor(Math.log10(x)),f=x/e;return(f<1.5?1:f<3.5?2:f<7.5?5:10)*e}
+function path(R,i0,i1,col,lw,alpha,dash){const sc=view.sc;cx.beginPath();let lx=1e9,ly=1e9,st=false;
+  for(let i=i0;i<=i1;i++){const p=pos(R,i,frame),X=W/2+p[0]*sc,Y=H/2-p[1]*sc;if(Math.abs(X-lx)+Math.abs(Y-ly)<1.2&&i<i1)continue;if(Math.abs(X)>2e4||Math.abs(Y)>2e4){st=false;continue}
+    if(!st){cx.moveTo(X,Y);st=true}else cx.lineTo(X,Y);lx=X;ly=Y}
+  cx.strokeStyle=col;cx.lineWidth=lw;cx.globalAlpha=alpha;cx.setLineDash(dash||[]);cx.stroke();cx.setLineDash([]);cx.globalAlpha=1}
+function draw(){
+  if(!M0||!W)return;if(!view.sc)resize();
+  const sc=view.sc;cx.setTransform(dpr,0,0,dpr,0,0);
+  const g=cx.createRadialGradient(W/2,H/2,10,W/2,H/2,Math.max(W,H)*.75);g.addColorStop(0,'#16204a');g.addColorStop(1,'#070a16');cx.fillStyle=g;cx.fillRect(0,0,W,H);
+  // rings
+  const st=nice(view.R/2.5);cx.strokeStyle='rgba(150,170,255,.09)';cx.lineWidth=1;
+  for(let r=st;r*sc<Math.hypot(W,H)/2;r+=st){cx.beginPath();cx.arc(W/2,H/2,r*sc,0,7);cx.stroke()}
+  // scale bar
+  cx.fillStyle='rgba(220,228,255,.75)';cx.fillRect(14,H-22,st*sc,2);cx.font='12px "IBM Plex Sans",sans-serif';cx.fillText(`${+st.toPrecision(3)} fm`,14,H-30);
+  if($('warn').textContent){cx.clearRect(0,0,0,0)}
+  // impact parameter guide
+  if(frame==='lab'){const y=H/2-S.b*sc;cx.setLineDash([4,6]);cx.strokeStyle='rgba(95,227,255,.35)';cx.beginPath();cx.moveTo(0,y);cx.lineTo(W/2,y);cx.stroke();cx.setLineDash([]);
+    if(S.b*sc>14){cx.beginPath();cx.moveTo(W/2,H/2);cx.lineTo(W/2,y);cx.strokeStyle='rgba(95,227,255,.5)';cx.stroke();cx.fillStyle='rgba(160,235,255,.9)';cx.fillText('b',W/2+6,(H/2+y)/2+4)}}
+  for(const R of beam)path(R,0,R.T.length-1,'#b69cff',1,.45);
+  path(M0,0,M0.T.length-1,'#5fe3ff',1,.22,[3,5]);
+  const i=idxAt(play.t),f=(play.t-M0.T[i])/((M0.T[i+1]||M0.T[i]+1)-M0.T[i]);
+  const a=pos(M0,i,frame),b2=i+1<M0.T.length?pos(M0,i+1,frame):a,p=a.map((v,k)=>v+(b2[k]-v)*Math.min(1,Math.max(0,f)));
+  path(M0,play.i0,i,'#ffb2aa',1.2,.55);
+  cx.shadowColor='#5fe3ff';cx.shadowBlur=8;path(M0,play.i0,i,'#8ff0ff',2,1);cx.shadowBlur=0;
+  // closest approach marker
+  if(i>=M0.imin&&M0.imin>play.i0){const q=pos(M0,M0.imin,frame),X1=W/2+q[0]*sc,Y1=H/2-q[1]*sc,X2=W/2+q[2]*sc,Y2=H/2-q[3]*sc;
+    cx.setLineDash([3,4]);cx.strokeStyle='rgba(255,220,120,.8)';cx.beginPath();cx.moveTo(X1,Y1);cx.lineTo(X2,Y2);cx.stroke();cx.setLineDash([]);
+    cx.fillStyle='rgba(255,226,140,.95)';cx.fillText('closest approach',X1+8,Y1-8)}
+  // target
+  const TX=W/2+p[2]*sc,TY=H/2-p[3]*sc,tr=Math.max(P.Rt*sc,6);
+  const tg=cx.createRadialGradient(TX-tr*.35,TY-tr*.35,tr*.1,TX,TY,tr*1.6);tg.addColorStop(0,'#ffd0c8');tg.addColorStop(.45,'#ff5a4e');tg.addColorStop(1,'rgba(255,90,78,0)');
+  cx.fillStyle=tg;cx.beginPath();cx.arc(TX,TY,tr*1.6,0,7);cx.fill();
+  cx.fillStyle='rgba(255,230,225,.9)';cx.fillText(`${SYM[S.Z-1]||''} +${S.Z}`,TX+tr+8,TY+tr+14);
+  // projectile
+  const PX=W/2+p[0]*sc,PY=H/2-p[1]*sc,pr=Math.max(P.Rp*sc,4);
+  cx.shadowColor='#5fe3ff';cx.shadowBlur=14;cx.fillStyle='#dffbff';cx.beginPath();cx.arc(PX,PY,pr,0,7);cx.fill();cx.shadowBlur=0;
+}
+let last=performance.now();
+function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;
+  if(play.run&&M0){play.t+=dt*play.rate*+$('spd').value;const tE=M0.T[play.i1];if(play.t>=tE){play.t=tE;play.run=false;$('pause').textContent='Resume'}}
+  draw();requestAnimationFrame(loop)}
+$('fire').addEventListener('click',()=>{play.t=M0.T[play.i0];play.run=true;$('pause').textContent='Pause'});
+$('pause').addEventListener('click',()=>{if(!play.run&&play.t>=M0.T[play.i1])play.t=M0.T[play.i0];play.run=!play.run;$('pause').textContent=play.run?'Pause':'Resume'});
+function setFrame(f){frame=f;$('fLab').setAttribute('aria-pressed',f==='lab');$('fCm').setAttribute('aria-pressed',f==='cm');setWindow();play.t=M0.T[play.i0];play.run=true}
+$('fLab').addEventListener('click',()=>setFrame('lab'));$('fCm').addEventListener('click',()=>setFrame('cm'));
+$('beam').addEventListener('change',()=>{beam=[];if($('beam').checked)buildBeam()});
+
+/* ---- potential plot ---- */
+const sv=$('pv');
+function drawPot(){
+  if(!P)return;const Wd=sv.clientWidth,Hd=sv.clientHeight;if(!Wd)return;
+  const m={l:52,r:14,t:14,b:36},iw=Wd-m.l-m.r,ih=Hd-m.t-m.b,E=P.Ecm,rmax=view.R*1.5,R=P.Rt;
+  const V=r=>r>R?P.kq/r:P.kq*(3*R*R-r*r)/(2*R**3),Ve=r=>V(r)+E*S.b*S.b/(r*r);
+  const ymax=2.5*E,ymin=P.kq<0?-2.5*E:-0.25*E;
+  const X=r=>m.l+iw*r/rmax,Y=v=>m.t+ih*(1-(Math.min(ymax*1.05,Math.max(ymin*1.05,v))-ymin)/(ymax-ymin));
+  let d1='',d2='';for(let k=1;k<=240;k++){const r=rmax*k/240;d1+=(k>1?'L':'M')+X(r).toFixed(1)+','+Y(V(r)).toFixed(1);if(S.b>0)d2+=(d2?'L':'M')+X(r).toFixed(1)+','+Y(Ve(r)).toFixed(1)}
+  const st=nice(rmax/(Wd<520?3:5));let ticks='';for(let r=0;r<=rmax;r+=st)ticks+=`<line x1="${X(r)}" x2="${X(r)}" y1="${m.t+ih}" y2="${m.t+ih+5}" stroke="currentColor" opacity=".4"/><text x="${X(r)}" y="${m.t+ih+19}" text-anchor="middle" font-size="12" fill="var(--mut)">${+r.toPrecision(3)}</text>`;
+  const rm=M0.rmin;
+  sv.innerHTML=`<line x1="${m.l}" x2="${m.l+iw}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--line)"/>
+  <line x1="${m.l}" x2="${m.l}" y1="${m.t}" y2="${m.t+ih}" stroke="var(--line)"/>${ticks}
+  <text x="${m.l+iw}" y="${Hd-4}" text-anchor="end" font-size="12" fill="var(--mut)">distance r (fm)</text>
+  <text x="12" y="${m.t+ih/2}" font-size="12" fill="var(--mut)" transform="rotate(-90 12 ${m.t+ih/2})" text-anchor="middle">energy (MeV)</text>
+  <text x="${m.l-6}" y="${Y(E)+4}" font-size="12" text-anchor="end" fill="var(--red)">${+E.toPrecision(3)}</text>
+  <text x="${m.l-6}" y="${Y(0)+4}" font-size="12" text-anchor="end" fill="var(--mut)">0</text>
+  <rect x="${m.l}" y="${m.t}" width="${Math.max(0,X(Math.min(R,rmax))-m.l)}" height="${ih}" fill="var(--red)" opacity=".07"/>
+  <path d="${d1}" fill="none" stroke="var(--acc)" stroke-width="2"/>
+  ${d2?`<path d="${d2}" fill="none" stroke="var(--vi)" stroke-width="2" stroke-dasharray="5 4"/>`:''}
+  <line x1="${m.l}" x2="${m.l+iw}" y1="${Y(E)}" y2="${Y(E)}" stroke="var(--red)" stroke-width="1.5"/>
+  ${rm<rmax?`<line x1="${X(rm)}" x2="${X(rm)}" y1="${Y(E)}" y2="${m.t+ih}" stroke="var(--red)" stroke-dasharray="2 3"/><circle cx="${X(rm)}" cy="${Y(E)}" r="5" fill="var(--red)"/><text x="${X(rm)+8}" y="${Y(E)-8}" font-size="12" fill="var(--ink)">turning point ${+rm.toPrecision(3)} fm</text>`:''}`;
+}
+const ro2=new ResizeObserver(drawPot);ro2.observe(sv);
+
+sync();compute();resize();requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
